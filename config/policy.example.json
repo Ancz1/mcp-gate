@@ -1,0 +1,62 @@
+{
+  "policy_version": "1",
+  "allow_tools": [],
+  "deny_tools": [
+    "delete_database",
+    "drop_table"
+  ],
+  "enforce_workspace_root": true,
+  "path_param_names": [
+    "path",
+    "file",
+    "filename",
+    "filepath",
+    "dir",
+    "directory",
+    "root",
+    "cwd",
+    "target",
+    "source",
+    "dest",
+    "destination"
+  ],
+  "tool_path_params": {},
+  "sensitive_paths": [
+    "~/.ssh",
+    "~/.aws/credentials",
+    "~/.config/gh/hosts.yml",
+    "/etc/shadow",
+    "/etc/passwd"
+  ],
+  "sensitive_basenames": [
+    ".env",
+    ".env.local",
+    ".env.production",
+    ".env.development",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "credentials.json"
+  ],
+  "shell_tool_globs": [
+    "*exec*",
+    "*shell*",
+    "*command*",
+    "*run*",
+    "*terminal*",
+    "*bash*"
+  ],
+  "shell_param_names": [
+    "command",
+    "cmd",
+    "script"
+  ],
+  "blocked_shell_patterns": [
+    "\\brm\\s+(?:-[a-zA-Z]*[rf][a-zA-Z]*\\s+|-(?:r|f)\\s+|--(?:recursive|force)\\s+){1,}",
+    "\\b(?:curl|wget)\\b[^\\n|]*\\|\\s*(?:sh|bash|zsh|pwsh|powershell)\\b",
+    "\\bchmod\\s+777\\b",
+    ":\\(\\)\\s*\\{\\s*:\\|:\\&\\s*\\};:",
+    ">\\s*/dev/sd[a-z]"
+  ],
+  "custom_redaction_patterns": {}
+}

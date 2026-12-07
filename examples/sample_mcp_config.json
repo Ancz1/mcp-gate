@@ -1,0 +1,33 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+    },
+    "github": {
+      "command": "node",
+      "args": ["/opt/mcp/github-server/index.js"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_ExampleHardcodedToken1234567890ABCDE"
+      }
+    },
+    "prod-postgres": {
+      "command": "python",
+      "args": ["-m", "mcp_postgres"],
+      "env": {
+        "DATABASE_URL": "postgres://readonly:ExamplePass2026@db.example.internal:5432/prod"
+      }
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"]
+    },
+    "internal-crm-remote": {
+      "url": "http://mcp.internal.example.com/sse"
+    },
+    "custom-ops-helper": {
+      "command": "python",
+      "args": ["./scripts/my_custom_mcp.py"]
+    }
+  }
+}
