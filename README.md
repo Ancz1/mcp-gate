@@ -43,7 +43,8 @@ LLM-layer HTTP proxies only see tool outputs **after** a tool has already execut
 
 1. **Call-Time Parameter Firewall (`wrap`)**: Blocks tool calls targeting sensitive files (`~/.ssh`, `.env`, `~/.aws/credentials`), workspace escapes (`../` or cross-drive Windows paths), or destructive shell patterns (`rm -rf`, `curl | sh`, `chmod 777`) **before** the upstream MCP server executes them, returning a spec-compliant `isError: true` response without breaking the stdio stream.
 2. **Boundary Secret Redaction**: Scrubs known credential patterns across `result.content[].text`, `result.structuredContent` (in-place string redaction preserving JSON types), `error.message`/`error.data` (excluding `-32022`), and `upstream.stderr` using per-session salted HMAC-SHA256 placeholders (`[REDACTED:<KIND>:<6hex>]`).
-3. **Zero-Execution Config Scan (`audit-config`) & Read-Only Observer (`inspect`)**: Audit client MCP configs without launching a single server, or run `mcp-gate inspect` with **100% byte-for-byte zero mutation** before enforcing policies.
+3. **Strictly Reversible `--compress` (`v0.1.1`)**: Optional lossless compaction for `tools/call` text outputs (homogeneous JSON columnar folding `_format: "mcp-gate-columnar-v1"` + adjacent identical log line folding `[... N identical lines ...]`). Always runs **after** secret redaction, drops zero rows, preserves key order and exact value types (`decode_text(encode_text(x)[0]) == x`), and simulates potential byte/token savings read-only during `inspect`.
+4. **Zero-Execution Config Scan (`audit-config`) & Read-Only Observer (`inspect`)**: Audit client MCP configs without launching a single server, or run `mcp-gate inspect` with **100% byte-for-byte zero mutation** before enforcing policies.
 
 ## Install
 
@@ -90,6 +91,7 @@ mcp-gate inspect --report session.jsonl --html-out report.html -- node /path/to/
       "command": "mcp-gate",
       "args": [
         "wrap",
+        "--compress",
         "--root", "/path/to/workspace",
         "--policy", "/path/to/policy.json",
         "--",
@@ -155,8 +157,8 @@ flowchart LR
 
 ## Roadmap
 
-- **`v0.1` (Current)**: 2024-11-05 → 2026-07-28 stdio proxy, `audit-config`, read-only `inspect`, call-time firewall, dual-channel HMAC redaction, 5-thread bounded transport.
-- **`v0.1.1`**: Strictly reversible/lossless `--compress` (JSON columnar encoding + adjacent identical line folding, zero dropped rows, byte-exact round-trip tests).
+- **`v0.1.0`**: 2024-11-05 → 2026-07-28 stdio proxy, `audit-config`, read-only `inspect`, call-time firewall, dual-channel HMAC redaction, 5-thread bounded transport.
+- **`v0.1.1` (Current)**: Strictly reversible/lossless `--compress` (JSON columnar encoding + adjacent identical line folding, zero dropped rows, byte-exact round-trip tests) + [`skills/mcp-gate/SKILL.md`](skills/mcp-gate/SKILL.md) for Grok Build / coding agents.
 - **`v0.2`**: Session- & `cacheScope`/`ttlMs`-isolated CCR (redacted copy cache + pagination-safe virtual `retrieve` tool), constraint-preserving `tools/list` compaction, and Streamable HTTP transport.
 
 ## Running Tests

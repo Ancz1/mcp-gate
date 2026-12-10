@@ -12,6 +12,8 @@ import sys
 import threading
 from typing import Any
 
+from . import __version__
+
 # Strict field allowlist for audit events so raw payload snippets can never leak to disk.
 ALLOWED_EVENT_FIELDS: frozenset[str] = frozenset(
     {
@@ -36,6 +38,10 @@ ALLOWED_EVENT_FIELDS: frozenset[str] = frozenset(
         "tools_count",
         "has_next_cursor",
         "discarded_bytes",
+        "bytes_before",
+        "bytes_after",
+        "saved_bytes",
+        "applied",
     }
 )
 
@@ -96,6 +102,10 @@ class AuditRecorder:
         self.redaction_counts: Counter[str] = Counter()
         self.redaction_channels: Counter[str] = Counter()
         self.max_tool_response_bytes: int = 0
+        self.compress_bytes_before: int = 0
+        self.compress_bytes_after: int = 0
+        self.compress_applied: bool = False
+        self.compressed_messages: int = 0
 
     def record_event(self, event: str, **fields: Any) -> dict[str, Any]:
         clean: dict[str, Any] = {"ts": utc_now_iso(), "event": event, "mode": self.mode}
@@ -200,6 +210,31 @@ class AuditRecorder:
             self.slow_consumer_warnings += 1
         self.record_event("slow_consumer", direction=direction, ms=round(wait_ms, 1))
 
+    def note_compression(
+        self,
+        *,
+        before_bytes: int,
+        after_bytes: int,
+        applied: bool,
+        tool: str | None = None,
+    ) -> None:
+        with self._lock:
+            self.compress_bytes_before += before_bytes
+            self.compress_bytes_after += after_bytes
+            if applied and after_bytes < before_bytes:
+                self.compress_applied = True
+                self.compressed_messages += 1
+        if after_bytes < before_bytes:
+            saved = before_bytes - after_bytes
+            self.record_event(
+                "payload_compressed" if applied else "compression_simulated",
+                tool=tool,
+                bytes_before=before_bytes,
+                bytes_after=after_bytes,
+                saved_bytes=saved,
+                applied=applied,
+            )
+
     def set_protocol_info(self, era: str, version: str | None) -> None:
         with self._lock:
             self.era = era
@@ -209,6 +244,8 @@ class AuditRecorder:
         with self._lock:
             est_tools_tokens = round(self.tools_list_bytes / 4.0)
             est_outbound_tokens = round(self.bytes_server_to_client / 4.0)
+            saved_bytes = max(0, self.compress_bytes_before - self.compress_bytes_after)
+            est_saved_tokens = round(saved_bytes / 4.0)
             return {
                 "mode": self.mode,
                 "started_at": self.started_at,
@@ -248,11 +285,20 @@ class AuditRecorder:
                     "batch_events": self.batch_events,
                     "slow_consumer_warnings": self.slow_consumer_warnings,
                 },
+                "compression": {
+                    "applied": self.compress_applied,
+                    "messages": self.compressed_messages,
+                    "bytes_before": self.compress_bytes_before,
+                    "bytes_after": self.compress_bytes_after,
+                    "saved_bytes": saved_bytes,
+                    "est_saved_tokens": est_saved_tokens,
+                },
                 "event_count": len(self.events),
             }
 
     def format_terminal_summary(self) -> str:
         s = self.summary()
+        comp = s["compression"]
         lines = [
             f"[mcp-gate:{s['mode']}] Session Audit Summary",
             f"  Protocol      : era={s['era']} version={s['protocol_version'] or 'unknown'}",
@@ -266,6 +312,13 @@ class AuditRecorder:
             f"oversized={s['transport_health']['oversized_lines_discarded']} "
             f"batches={s['transport_health']['batch_events']}",
         ]
+        if comp["bytes_before"] > 0:
+            pct = (comp["saved_bytes"] / comp["bytes_before"]) * 100.0
+            mode_tag = "applied" if comp["applied"] else "simulated"
+            lines.append(
+                f"  Compression   : {mode_tag} {comp['bytes_before']} B -> {comp['bytes_after']} B "
+                f"(-{comp['saved_bytes']} B / -{pct:.1f}%, ~{comp['est_saved_tokens']} est. tok saved)"
+            )
         return "\n".join(lines)
 
     def write_summary_json(self, path: str | Path) -> Path:
@@ -297,6 +350,20 @@ def render_audit_html(
     msgs = session_summary["messages"]
     b = session_summary["bytes"]
     tok = session_summary["estimated_tokens"]
+    comp = session_summary.get("compression") or {
+        "applied": False,
+        "messages": 0,
+        "bytes_before": 0,
+        "bytes_after": 0,
+        "saved_bytes": 0,
+        "est_saved_tokens": 0,
+    }
+    comp_pct = (
+        round((comp["saved_bytes"] / comp["bytes_before"]) * 100.0, 1)
+        if comp.get("bytes_before")
+        else 0.0
+    )
+    comp_state_key = "comp_applied" if comp.get("applied") else "comp_sim"
 
     # Build safe event rows (strictly metadata only)
     event_rows = []
@@ -310,7 +377,7 @@ def render_audit_html(
             else "ok"
         )
         detail_parts = []
-        for k in ("tool", "policy", "reason", "kind", "channel", "hmac_id", "matched_length", "line_no", "bytes", "tools_count"):
+        for k in ("tool", "policy", "reason", "kind", "channel", "hmac_id", "matched_length", "line_no", "bytes", "bytes_before", "bytes_after", "saved_bytes", "tools_count"):
             if k in ev and ev[k] is not None:
                 detail_parts.append(f"{k}={ev[k]}")
         event_rows.append(
@@ -385,7 +452,7 @@ def render_audit_html(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>mcp-gate v0.1.0 — Security &amp; Protocol Audit Report</title>
+  <title>mcp-gate v{html.escape(__version__)} — Security &amp; Protocol Audit Report</title>
   <style>
     :root {{
       --bg: #080d14;
@@ -480,7 +547,7 @@ def render_audit_html(
   <header>
     <div class="header-inner">
       <div>
-        <h1>mcp-gate <span style="color:var(--accent);font-weight:500;">v0.1.0</span> — <span data-i18n="title_sub">Call-Time Security &amp; Audit Report</span></h1>
+        <h1>mcp-gate <span style="color:var(--accent);font-weight:500;">v{html.escape(__version__)}</span> — <span data-i18n="title_sub">Call-Time Security &amp; Audit Report</span></h1>
         <p class="sub"><span data-i18n="proto_lbl">Protocol</span>: {html.escape(str(session_summary['era']))} ({html.escape(str(session_summary['protocol_version'] or 'unknown'))}) · <span data-i18n="gen_note">Generated by Python engine (zero raw payload snippets stored)</span></p>
       </div>
       <div class="nav">
@@ -512,6 +579,11 @@ def render_audit_html(
         <div class="label" data-i18n="kpi_health">Protocol &amp; Pipe Health</div>
         <div class="val" style="color:#4ade80;">{session_summary['era']}</div>
         <div class="meta">non-JSON: {tx['non_json_stdout_lines']} · batches: {tx['batch_events']} · oversized: {tx['oversized_lines_discarded']}</div>
+      </div>
+      <div class="kpi">
+        <div class="label" data-i18n="kpi_comp">Reversible Compression</div>
+        <div class="val" style="color:var(--accent);">-{comp_pct}%</div>
+        <div class="meta"><span data-i18n="{comp_state_key}">{'applied' if comp.get('applied') else 'simulated'}</span> · -{comp['saved_bytes']:,} B (~{comp['est_saved_tokens']:,} <span data-i18n="est_tok">est. tok</span>)</div>
       </div>
     </section>
 
@@ -561,6 +633,9 @@ def render_audit_html(
         outbound_lbl: "outbound",
         est_tok: "est. tok",
         kpi_health: "Protocol & Pipe Health",
+        kpi_comp: "Reversible Compression",
+        comp_applied: "applied (lossless)",
+        comp_sim: "simulated (inspect)",
         cfg_title: "Static Config Audit",
         th_server: "Server",
         th_transport: "Transport",
@@ -596,6 +671,9 @@ def render_audit_html(
         outbound_lbl: "出站",
         est_tok: "估算 tok",
         kpi_health: "协议与管道健康度",
+        kpi_comp: "可逆压缩（零丢行）",
+        comp_applied: "已启用（完全可逆）",
+        comp_sim: "模拟测算（只读）",
         cfg_title: "静态配置安全扫描",
         th_server: "服务名",
         th_transport: "传输方式",

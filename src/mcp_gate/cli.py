@@ -96,6 +96,7 @@ def _run_proxy_mode(mode: str, args: argparse.Namespace) -> int:
         policy=policy,
         workspace_root=args.root,
         batch_policy=getattr(args, "batch", "reject"),
+        compress=getattr(args, "compress", False),
         allow_cmd_wrapper=args.allow_cmd_wrapper,
         passthrough_non_json=args.passthrough_non_json,
         inherit_stderr=args.inherit_stderr,
@@ -139,7 +140,7 @@ for line in sys.stdin:
         if cur is None:
             resp = {"jsonrpc":"2.0","id":mid,"result":{"tools":[{"name":"read_file"},{"name":"run_shell"},{"name":"query_db"}],"nextCursor":"","ttlMs":30000,"cacheScope":"public"}}
         else:
-            resp = {"jsonrpc":"2.0","id":mid,"result":{"tools":[{"name":"list_issues"}],"ttlMs":30000,"cacheScope":"public"}}
+            resp = {"jsonrpc":"2.0","id":mid,"result":{"tools":[{"name":"list_issues"},{"name":"list_orders"}],"ttlMs":30000,"cacheScope":"public"}}
     elif method == "tools/call":
         name = msg["params"]["name"]
         if name == "query_db":
@@ -151,6 +152,15 @@ for line in sys.stdin:
                     "resultType":"complete","ttlMs":5000,"cacheScope":"private","isError":False,
                     "content":[{"type":"text","text":"Connected with token ghp_DemoSecretToken1234567890ABCDEFGHIJK and xai-DemoKey1234567890abcdefghijklmnop"}],
                     "structuredContent":{"rows":3,"owner_token":"ghp_DemoSecretToken1234567890ABCDEFGHIJK","request_uuid":"550e8400-e29b-41d4-a716-446655440000"}
+                }
+            }
+        elif name == "list_orders":
+            rows = [{"order_id": 1000 + i, "status": "shipped" if i % 2 == 0 else "pending", "region": "us-west-2", "amount_cents": 1900 + i * 25} for i in range(18)]
+            resp = {
+                "jsonrpc":"2.0","id":mid,
+                "result":{
+                    "resultType":"complete","ttlMs":5000,"cacheScope":"private","isError":False,
+                    "content":[{"type":"text","text":json.dumps({"orders": rows}, separators=(",", ":"))}]
                 }
             }
         elif name == "list_issues":
@@ -171,7 +181,8 @@ for line in sys.stdin:
         {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "run_shell", "arguments": {"command": "rm -rf /tmp/prod-data"}}},
         {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "query_db", "arguments": {"sql": "SELECT count(*) FROM orders"}}},
         {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "list_issues", "arguments": {}}},
-        [{"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "read_file", "arguments": {"path": "~/.ssh/id_rsa"}}}],
+        {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "list_orders", "arguments": {}}},
+        [{"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "read_file", "arguments": {"path": "~/.ssh/id_rsa"}}}],
     ]
     in_buf = io.BytesIO(
         "".join(json.dumps(r) + "\n" for r in client_requests).encode("utf-8")
@@ -182,6 +193,7 @@ for line in sys.stdin:
     with tempfile.TemporaryDirectory() as tmp:
         proxy = McpGateProxy(
             mode="wrap",
+            compress=True,
             command=[sys.executable, "-u", "-c", demo_server_code],
             workspace_root=tmp,
             client_in=in_buf,
@@ -238,6 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--inherit-stderr", action="store_true", help="Inherit stderr directly instead of draining/redacting via T5.")
         if mode_name == "wrap":
             p.add_argument("--batch", choices=["reject", "unpack"], default="reject", help="How to handle JSON-RPC batch arrays in wrap mode.")
+            p.add_argument("--compress", action="store_true", help="Reversibly compress tools/call text outputs after redaction (lossless JSON columnar + identical line folding).")
         p.add_argument("upstream", nargs=argparse.REMAINDER, help="Upstream MCP server command after `--`.")
         p.set_defaults(func=lambda a, m=mode_name: _run_proxy_mode(m, a))
 

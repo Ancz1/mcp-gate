@@ -15,6 +15,7 @@ import time
 from typing import Any, BinaryIO, Literal, Sequence
 
 from .audit import AuditRecorder
+from .compress import compress_outbound_message
 from .guard import CallTimeGuard, PolicyConfig
 from .protocol import (
     ProtocolEra,
@@ -60,6 +61,7 @@ class McpGateProxy:
         policy: PolicyConfig | None = None,
         workspace_root: str | Path | None = None,
         batch_policy: BatchPolicy = "reject",
+        compress: bool = False,
         allow_cmd_wrapper: bool = False,
         passthrough_non_json: bool = False,
         inherit_stderr: bool = False,
@@ -78,6 +80,7 @@ class McpGateProxy:
         self.policy = policy or PolicyConfig()
         self.workspace_root = workspace_root
         self.batch_policy = batch_policy
+        self.compress = compress
         self.allow_cmd_wrapper = allow_cmd_wrapper
         self.passthrough_non_json = passthrough_non_json
         self.inherit_stderr = inherit_stderr
@@ -336,6 +339,27 @@ class McpGateProxy:
                     channel=f.channel,
                     tool=tool_name,
                 )
+
+            if method == "tools/call":
+                if self.mode == "wrap" and self.compress:
+                    c_mutated, b_before, b_after = compress_outbound_message(msg, mutate=True)
+                    if b_before > 0:
+                        self.audit.note_compression(
+                            before_bytes=b_before,
+                            after_bytes=b_after,
+                            applied=True,
+                            tool=tool_name,
+                        )
+                    mutated = mutated or c_mutated
+                elif self.mode == "inspect":
+                    _, b_before, b_after = compress_outbound_message(msg, mutate=False)
+                    if b_before > 0:
+                        self.audit.note_compression(
+                            before_bytes=b_before,
+                            after_bytes=b_after,
+                            applied=False,
+                            tool=tool_name,
+                        )
             return msg, mutated
 
         return msg, False
