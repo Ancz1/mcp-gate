@@ -52,7 +52,7 @@ Wrap noisy or high-risk MCP servers (`filesystem`, `postgres`, `github`, shell h
 }
 ```
 
-Pass `--compress` only when the downstream LLM or toolchain benefits from compact columnar arrays (`_format: "mcp-gate-columnar-v1"`) and folded identical log runs (`[... N identical lines ...]`). All `v0.1.1` compression transforms are 100% lossless (`decode_text(encode_text(x)[0]) == x`) and run **after** secret redaction.
+Pass `--compress` only when the downstream LLM or toolchain benefits from compact columnar arrays (`_format: "mcp-gate-columnar-v1"`) and folded identical log runs (`[... N identical lines ...]`). All `v0.1.1+` compression transforms are 100% lossless (`decode_text(encode_text(x)[0]) == x`) and run **after** secret redaction. Restore any compressed payload byte-for-byte from the CLI with `mcp-gate decode --file payload.txt` (or via stdin).
 
 ## Safety & Protocol Invariants
 

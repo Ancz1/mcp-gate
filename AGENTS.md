@@ -30,5 +30,5 @@ PYTHONPATH=src python -m mcp_gate audit-config --file examples/sample_mcp_config
 - `src/mcp_gate/audit.py` — Incremental JSONL audit recorder (no raw snippets, POSIX `0600`), summary aggregator, and static HTML dashboard generator.
 - `src/mcp_gate/config_audit.py` — Zero-execution static MCP config scanner (`audit-config`).
 - `src/mcp_gate/proxy.py` — 5-thread stdio proxy (`inspect` / `wrap`), dual pending tables, graceful drain-on-exit.
-- `src/mcp_gate/cli.py` — CLI entrypoints (`audit-config`, `inspect`, `wrap`, `check-policy`, `demo-report`).
+- `src/mcp_gate/cli.py` — CLI entrypoints (`audit-config`, `inspect`, `wrap`, `decode`, `check-policy`, `demo-report`).
 - `skills/mcp-gate/SKILL.md` — Agent skill for Grok Build, Claude Code, Cursor, and Codex CLI.

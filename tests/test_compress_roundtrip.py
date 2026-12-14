@@ -275,6 +275,23 @@ class TestCompressRoundtrip(unittest.TestCase):
             self.assertFalse(i_summary["compression"]["applied"])
             self.assertGreater(i_summary["compression"]["saved_bytes"], 0)
 
+    def test_cli_decode_file_roundtrips_compressed_payload(self) -> None:
+        from mcp_gate.cli import main as cli_main
+
+        orig = json.dumps(
+            [{"id": i, "status": "ok", "note": f"row {i} | ok"} for i in range(12)],
+            ensure_ascii=False,
+            indent=2,
+        ) + "\n"
+        compressed, changed = encode_text(orig)
+        self.assertTrue(changed)
+        with tempfile.TemporaryDirectory() as tmp:
+            in_path = Path(tmp) / "compressed.txt"
+            out_path = Path(tmp) / "restored.txt"
+            in_path.write_text(compressed, encoding="utf-8")
+            self.assertEqual(cli_main(["decode", "--file", str(in_path), "--out", str(out_path)]), 0)
+            self.assertEqual(out_path.read_text(encoding="utf-8"), orig)
+
 
 if __name__ == "__main__":
     unittest.main()

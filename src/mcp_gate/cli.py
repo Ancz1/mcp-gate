@@ -11,6 +11,7 @@ import tempfile
 from typing import Sequence
 
 from .audit import open_secure_file, render_audit_html
+from .compress import decode_text
 from .config_audit import (
     audit_config_files,
     discover_default_config_paths,
@@ -117,6 +118,23 @@ def _run_proxy_mode(mode: str, args: argparse.Namespace) -> int:
         with open_secure_file(args.html_out) as fh:
             fh.write(html_doc)
     return rc
+
+
+def cmd_decode(args: argparse.Namespace) -> int:
+    """Losslessly decode a payload produced by `mcp-gate wrap --compress`."""
+    if args.file:
+        raw_text = Path(args.file).read_text(encoding="utf-8")
+    else:
+        raw_text = sys.stdin.read()
+    restored = decode_text(raw_text)
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(restored, encoding="utf-8")
+    else:
+        sys.stdout.write(restored)
+        sys.stdout.flush()
+    return 0
 
 
 def cmd_demo_report(args: argparse.Namespace) -> int:
@@ -258,6 +276,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo.add_argument("--config", help="Optional sample MCP config JSON path.")
     p_demo.add_argument("--html-out", default="docs/index.html", help="Output HTML path.")
     p_demo.set_defaults(func=cmd_demo_report)
+
+    p_dec = sub.add_parser("decode", help="Losslessly decode text compressed by `mcp-gate wrap --compress`.")
+    p_dec.add_argument("--file", help="Input file path (defaults to stdin if omitted).")
+    p_dec.add_argument("--out", help="Output file path (defaults to stdout if omitted).")
+    p_dec.set_defaults(func=cmd_decode)
 
     return parser
 

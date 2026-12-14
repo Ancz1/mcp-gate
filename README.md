@@ -104,6 +104,14 @@ mcp-gate inspect --report session.jsonl --html-out report.html -- node /path/to/
 
 > **Windows Note:** `npx` resolves to `npx.cmd` on Windows. By default, `mcp-gate` rejects `.cmd`/`.bat` batch wrappers to prevent `cmd.exe` metacharacter injection — invoke the runtime entrypoint directly (`-- node C:\path\to\cli.js`), or opt in explicitly with `--allow-cmd-wrapper` (rejects `%` and control characters, verified via real `.cmd` round-trip tests in Windows CI).
 
+### 4. Reconstruct Compressed Payloads Byte-for-Byte (`decode`)
+
+```bash
+mcp-gate decode --file compressed.txt --out restored.txt
+# or via stdin:
+cat compressed.txt | mcp-gate decode
+```
+
 ## Protocol Compatibility (`2024-11-05` → `2026-07-28`)
 
 | MCP Capability | Spec Revision | `mcp-gate v0.1` Handling |
@@ -158,7 +166,8 @@ flowchart LR
 ## Roadmap
 
 - **`v0.1.0`**: 2024-11-05 → 2026-07-28 stdio proxy, `audit-config`, read-only `inspect`, call-time firewall, dual-channel HMAC redaction, 5-thread bounded transport.
-- **`v0.1.1` (Current)**: Strictly reversible/lossless `--compress` (JSON columnar encoding + adjacent identical line folding, zero dropped rows, byte-exact round-trip tests) + [`skills/mcp-gate/SKILL.md`](skills/mcp-gate/SKILL.md) for Grok Build / coding agents.
+- **`v0.1.1`**: Strictly reversible/lossless `--compress` (JSON columnar encoding + adjacent identical line folding, zero dropped rows, byte-exact round-trip tests) + [`skills/mcp-gate/SKILL.md`](skills/mcp-gate/SKILL.md).
+- **`v0.1.2` (Current)**: Added `mcp-gate decode` CLI entrypoint (`--file` / `stdin` / `--out`) for direct byte-exact reconstruction of `--compress` payloads.
 - **`v0.2`**: Session- & `cacheScope`/`ttlMs`-isolated CCR (redacted copy cache + pagination-safe virtual `retrieve` tool), constraint-preserving `tools/list` compaction, and Streamable HTTP transport.
 
 ## Running Tests
